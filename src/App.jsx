@@ -395,7 +395,9 @@ function EditTile({ item, selected, onSelect }) {
   );
 }
 
-function EditPanel({ item, saving, onStatusChange, onNoteChange, onResetCourse, onClose }) {
+function EditPanel({ item, saving, saveMessage, onStatusChange, onNoteChange, onResetCourse, onClose }) {
+  const failed = /failed/i.test(saveMessage || "");
+  const ok = /^(Saved|Reset)/.test(saveMessage || "");
   const status = STATUSES[item.status];
   return (
     <div className="edit-panel" role="dialog" aria-label={"Edit " + item.label}>
@@ -457,11 +459,29 @@ function EditPanel({ item, saving, onStatusChange, onNoteChange, onResetCourse, 
       >
         Reset to default
       </button>
+
+      {saveMessage && (
+        <div
+          role="status"
+          style={{
+            marginTop: 10,
+            padding: "7px 9px",
+            borderRadius: 6,
+            fontSize: 11,
+            lineHeight: 1.4,
+            background: failed ? "#450a0a" : ok ? "#052e16" : "#020617",
+            border: "1px solid " + (failed ? "#f87171" : ok ? "#22c55e" : "#334155"),
+            color: failed ? "#fecaca" : ok ? "#bbf7d0" : "#94a3b8",
+          }}
+        >
+          {saveMessage}
+        </div>
+      )}
     </div>
   );
 }
 
-function EditProgressTab({ courses, items, savingId, onStatusChange, onNoteChange, onResetCourse, onResetAll }) {
+function EditProgressTab({ courses, items, savingId, saveMessage, onStatusChange, onNoteChange, onResetCourse, onResetAll }) {
   const [selectedId, setSelectedId] = useState(null);
   const selected = selectedId ? items[selectedId] : null;
 
@@ -503,6 +523,7 @@ function EditProgressTab({ courses, items, savingId, onStatusChange, onNoteChang
           key={selected.id}
           item={selected}
           saving={savingId === selected.id}
+          saveMessage={saveMessage}
           onStatusChange={onStatusChange}
           onNoteChange={onNoteChange}
           onResetCourse={onResetCourse}
@@ -984,8 +1005,25 @@ export default function App() {
     setAuthMessage("Signed out.");
   }
 
+  function restoreRow(courseId, previous) {
+    setProgress((current) => {
+      const next = { ...current };
+      if (previous) next[courseId] = previous;
+      else delete next[courseId];
+      return next;
+    });
+  }
+
+  function describeSaveError(error) {
+    if (error.code === "23514") {
+      return "the database doesn't accept this status yet. Run the status-constraint SQL from supabase-schema.sql in the Supabase SQL Editor, then try again.";
+    }
+    return error.message;
+  }
+
   async function updateStatus(courseId, status) {
     const itemLabel = EDITABLE_DEFAULTS[courseId]?.label || courseId;
+    const previous = progress[courseId];
     const updatedAt = new Date().toISOString();
     setProgress((current) => ({
       ...current,
@@ -1014,13 +1052,15 @@ export default function App() {
       });
 
     setSavingId(null);
-    setSaveMessage(error ? "Save failed: " + error.message : "Saved " + itemLabel + ".");
+    if (error) restoreRow(courseId, previous);
+    setSaveMessage(error ? "Save failed for " + itemLabel + ": " + describeSaveError(error) : "Saved " + itemLabel + ".");
   }
 
   async function updateNote(courseId, note) {
     const itemLabel = EDITABLE_DEFAULTS[courseId]?.label || courseId;
     const currentStatus = progress[courseId]?.status || EDITABLE_DEFAULTS[courseId]?.status || "todo";
     const updatedAt = new Date().toISOString();
+    const previous = progress[courseId];
 
     setProgress((current) => ({
       ...current,
@@ -1049,11 +1089,13 @@ export default function App() {
       });
 
     setSavingId(null);
-    setSaveMessage(error ? "Save failed: " + error.message : "Saved note for " + itemLabel + ".");
+    if (error) restoreRow(courseId, previous);
+    setSaveMessage(error ? "Save failed for " + itemLabel + ": " + describeSaveError(error) : "Saved note for " + itemLabel + ".");
   }
 
   async function resetCourse(courseId) {
     const itemLabel = EDITABLE_DEFAULTS[courseId]?.label || courseId;
+    const previous = progress[courseId];
     setSavingId(courseId);
     setProgress((current) => {
       const next = { ...current };
@@ -1070,13 +1112,15 @@ export default function App() {
 
     const { error } = await supabase.from("course_progress").delete().eq("course_id", courseId);
     setSavingId(null);
-    setSaveMessage(error ? "Reset failed: " + error.message : "Reset " + itemLabel + " to defaults.");
+    if (error) restoreRow(courseId, previous);
+    setSaveMessage(error ? "Reset failed for " + itemLabel + ": " + describeSaveError(error) : "Reset " + itemLabel + " to defaults.");
   }
 
   async function resetAll() {
     const confirmed = window.confirm("Reset all saved progress and notes back to the default roadmap?");
     if (!confirmed) return;
 
+    const previousAll = progress;
     setSavingId("all");
     setProgress({});
     setSaveMessage("Resetting all progress...");
@@ -1089,7 +1133,8 @@ export default function App() {
 
     const { error } = await supabase.from("course_progress").delete().neq("course_id", "__never__");
     setSavingId(null);
-    setSaveMessage(error ? "Reset failed: " + error.message : "Reset all progress to defaults.");
+    if (error) setProgress(previousAll);
+    setSaveMessage(error ? "Reset failed: " + describeSaveError(error) : "Reset all progress to defaults.");
   }
 
   return (
@@ -1127,6 +1172,7 @@ export default function App() {
           <EditProgressTab
             courses={courses}
             items={editableItems}
+            saveMessage={saveMessage}
             savingId={savingId}
             onStatusChange={updateStatus}
             onNoteChange={updateNote}
