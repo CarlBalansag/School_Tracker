@@ -1,12 +1,18 @@
 create table if not exists public.course_progress (
   course_id text primary key,
-  status text not null check (status in ('done', 'ip', 'retake', 'todo')),
+  status text not null check (status in ('done', 'ip', 'signup', 'next', 'retake', 'todo')),
   note text,
   updated_at timestamptz not null default now()
 );
 
 alter table public.course_progress
 add column if not exists note text;
+
+-- Allowed statuses (re-run safe; updates older tables that lack 'signup'/'next').
+alter table public.course_progress drop constraint if exists course_progress_status_check;
+alter table public.course_progress
+add constraint course_progress_status_check
+check (status in ('done', 'ip', 'signup', 'next', 'retake', 'todo'));
 
 alter table public.course_progress enable row level security;
 

@@ -105,6 +105,8 @@ function getLastUpdated(progress) {
 function semesterStatus(courses) {
   if (courses.some((course) => course.status === "retake")) return "retake";
   if (courses.some((course) => course.status === "ip")) return "ip";
+  if (courses.some((course) => course.status === "signup")) return "signup";
+  if (courses.some((course) => course.status === "next")) return "next";
   if (courses.every((course) => course.status === "done")) return "done";
   return "todo";
 }

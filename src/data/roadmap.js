@@ -1,6 +1,8 @@
 export const STATUSES = {
   done: { bg: "#064e3b", border: "#34d399", text: "#d1fae5", badge: "#22c55e", label: "Completed" },
   ip: { bg: "#1e3a5f", border: "#60a5fa", text: "#dbeafe", badge: "#3b82f6", label: "In Progress" },
+  signup: { bg: "#3b0764", border: "#c084fc", text: "#f3e8ff", badge: "#a855f7", label: "Sign Up" },
+  next: { bg: "#451a03", border: "#fbbf24", text: "#fef3c7", badge: "#f59e0b", label: "Next" },
   retake: { bg: "#4c0519", border: "#f87171", text: "#fee2e2", badge: "#ef4444", label: "Need to Retake" },
   todo: { bg: "#0c1a2e", border: "#38bdf8", text: "#bae6fd", badge: "#0ea5e9", label: "To Take" },
 };
