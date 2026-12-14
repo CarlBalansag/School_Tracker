@@ -125,32 +125,6 @@ function othPos(index) {
   return [16 + index * (NODE_W + 30), othY];
 }
 
-function StatusEditor({ course, disabled, onChange }) {
-  return (
-    <select
-      value={course.status}
-      disabled={disabled}
-      onChange={(event) => onChange(course.id, event.target.value)}
-      style={{
-        background: "#020617",
-        color: "#e2e8f0",
-        border: "1px solid #334155",
-        borderRadius: 6,
-        fontSize: 11,
-        padding: "5px 7px",
-        minWidth: 128,
-      }}
-      aria-label={"Change " + course.label + " status"}
-    >
-      {Object.entries(STATUSES).map(([key, status]) => (
-        <option key={key} value={key}>
-          {status.label}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 function AdminPanel({ session, authMessage, saveMessage, onLogin, onLogout }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -389,63 +363,185 @@ function NoteEditor({ item, disabled, onSave }) {
   );
 }
 
-function EditProgressTab({ items, savingId, onStatusChange, onNoteChange, onResetCourse, onResetAll }) {
+const MAP_IDS = new Set([
+  ...Object.keys(MPOS),
+  ...ELECTIVES.map((item) => item.id),
+  ...SEMINARS.map((item) => item.id),
+  ...OTHER_REQS.map((item) => item.id),
+]);
+const OFF_MAP_IDS = EDITABLE_GROUPS.flatMap((group) => group.ids).filter((id, index, all) => !MAP_IDS.has(id) && all.indexOf(id) === index);
+
+function EditTile({ item, selected, onSelect }) {
+  const status = STATUSES[item.status];
   return (
-    <div style={{ maxWidth: 820, margin: "0 auto", display: "grid", gap: 14 }}>
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
+    <button
+      type="button"
+      onClick={() => onSelect(item.id)}
+      style={{
+        position: "relative",
+        textAlign: "center",
+        background: status.bg,
+        border: (selected ? "2px dashed #f8fafc" : "1px solid " + status.border + "88"),
+        borderRadius: 7,
+        padding: "8px 10px",
+        cursor: "pointer",
+        minWidth: 140,
+      }}
+    >
+      <span style={{ position: "absolute", top: 6, right: 6, width: 8, height: 8, borderRadius: 4, background: status.badge }} />
+      <div style={{ color: status.text, fontSize: 12, fontWeight: 700, fontFamily: "monospace" }}>{item.label}</div>
+      <div style={{ color: status.text + "99", fontSize: 9, marginTop: 2 }}>{item.name}</div>
+    </button>
+  );
+}
+
+function EditPanel({ item, saving, onStatusChange, onNoteChange, onResetCourse, onClose }) {
+  const status = STATUSES[item.status];
+  return (
+    <div className="edit-panel" role="dialog" aria-label={"Edit " + item.label}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ color: status.border, fontSize: 15, fontWeight: 800, fontFamily: "monospace" }}>{item.label}</div>
+          <div style={{ color: "#cbd5e1", fontSize: 12 }}>{item.name}</div>
+          <div style={{ color: "#64748b", fontSize: 10, marginTop: 2 }}>
+            {item.units} units{item.via ? " - via " + item.via : ""}
+          </div>
+          {item.note && <div style={{ color: "#64748b", fontSize: 10, marginTop: 2 }}>{item.note}</div>}
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close editor" style={{ ...buttonStyle(false), padding: "2px 9px", fontSize: 14 }}>
+          x
+        </button>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginTop: 12 }}>
+        {Object.entries(STATUSES).map(([key, option]) => {
+          const active = item.status === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              disabled={saving}
+              onClick={() => !active && onStatusChange(item.id, key)}
+              aria-pressed={active}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                background: active ? option.bg : "#020617",
+                color: active ? option.text : "#94a3b8",
+                border: "1px solid " + (active ? option.border : "#334155"),
+                borderRadius: 6,
+                padding: "7px 8px",
+                fontSize: 11,
+                fontWeight: active ? 800 : 500,
+                cursor: saving ? "wait" : "pointer",
+                opacity: saving && !active ? 0.6 : 1,
+              }}
+            >
+              <span style={{ width: 8, height: 8, borderRadius: 4, background: option.badge, flexShrink: 0 }} />
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ marginTop: 12 }}>
+        <NoteEditor item={item} disabled={saving} onSave={onNoteChange} />
+      </div>
+
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => onResetCourse(item.id)}
+        style={{ ...buttonStyle(false), padding: "6px 10px", fontSize: 11, marginTop: 8, width: "100%" }}
+      >
+        Reset to default
+      </button>
+    </div>
+  );
+}
+
+function EditProgressTab({ courses, items, savingId, onStatusChange, onNoteChange, onResetCourse, onResetAll }) {
+  const [selectedId, setSelectedId] = useState(null);
+  const selected = selectedId ? items[selectedId] : null;
+
+  useEffect(() => {
+    if (!selectedId) return undefined;
+    function onKey(event) {
+      if (event.key === "Escape") setSelectedId(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId]);
+
+  return (
+    <div style={{ paddingBottom: selected ? 280 : 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
+        <span style={{ color: "#94a3b8", fontSize: 11, flex: 1 }}>Click any course on the map to change its status or note.</span>
         <button type="button" onClick={onResetAll} style={buttonStyle(false)}>
           Reset all to defaults
         </button>
       </div>
-      {EDITABLE_GROUPS.map((group) => {
-        const groupItems = group.ids.map((id) => items[id]).filter(Boolean);
-        return (
-          <section key={group.title} style={{ borderTop: "1px solid #1e293b", paddingTop: 14 }}>
-            <h2 style={{ color: "#e2e8f0", fontSize: 13, margin: "0 0 10px", fontFamily: "monospace" }}>{group.title}</h2>
-            <div style={{ display: "grid", gap: 8 }}>
-              {groupItems.map((item) => {
-                const status = STATUSES[item.status];
-                return (
-                  <div
-                    key={item.id}
-                    className="edit-progress-row"
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "minmax(0, 1fr) minmax(180px, 240px)",
-                      gap: 12,
-                      alignItems: "start",
-                      background: "#0b1525",
-                      border: "1px solid " + status.border + "44",
-                      borderRadius: 8,
-                      padding: "10px 12px",
-                    }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
-                        <span style={{ color: status.border, fontWeight: 800, fontSize: 12, fontFamily: "monospace" }}>{item.label}</span>
-                        <span style={{ color: "#cbd5e1", fontSize: 12 }}>{item.name}</span>
-                        <span style={{ color: "#64748b", fontSize: 10, fontFamily: "monospace" }}>{item.units}u</span>
-                      </div>
-                      {item.via && <div style={{ color: status.badge, fontSize: 9, fontStyle: "italic", marginTop: 2 }}>via {item.via}</div>}
-                      {item.note && <div style={{ color: "#64748b", fontSize: 9, marginTop: 2 }}>{item.note}</div>}
-                      {item.adminNote && <div style={{ color: "#cbd5e1", fontSize: 10, marginTop: 6 }}>Note: {item.adminNote}</div>}
-                    </div>
-                    <div style={{ display: "grid", gap: 8 }}>
-                      <StatusEditor course={item} disabled={savingId === item.id} onChange={onStatusChange} />
-                      <NoteEditor item={item} disabled={savingId === item.id} onSave={onNoteChange} />
-                      <button type="button" disabled={savingId === item.id} onClick={() => onResetCourse(item.id)} style={{ ...buttonStyle(false), padding: "6px 10px", fontSize: 11 }}>
-                        Reset course
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })}
+
+      <PrereqTab courses={courses} items={items} editMode selectedId={selectedId} onSelect={setSelectedId} />
+
+      {OFF_MAP_IDS.length > 0 && (
+        <div style={{ marginTop: 14 }}>
+          <div style={{ color: "#475569", fontSize: 11, fontWeight: 700, letterSpacing: 1, fontFamily: "monospace", marginBottom: 8 }}>
+            ROADMAP PLACEHOLDERS
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {OFF_MAP_IDS.map((id) => items[id] && (
+              <EditTile key={id} item={items[id]} selected={selectedId === id} onSelect={setSelectedId} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {selected && (
+        <EditPanel
+          key={selected.id}
+          item={selected}
+          saving={savingId === selected.id}
+          onStatusChange={onStatusChange}
+          onNoteChange={onNoteChange}
+          onResetCourse={onResetCourse}
+          onClose={() => setSelectedId(null)}
+        />
+      )}
     </div>
   );
+}
+
+function NodeWrap({ item, editMode, onSelect, children }) {
+  if (editMode) {
+    return (
+      <g
+        role="button"
+        tabIndex={0}
+        aria-label={"Edit " + item.label}
+        onClick={() => onSelect(item.id)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onSelect(item.id);
+          }
+        }}
+      >
+        {children}
+      </g>
+    );
+  }
+  return (
+    <a href={getCourseInfoUrl(item)} target="_blank" rel="noopener noreferrer" aria-label={"Open catalog information for " + item.label}>
+      {children}
+    </a>
+  );
+}
+
+function SelectRing({ x, y, w, h, on }) {
+  if (!on) return null;
+  return <rect x={x - 4} y={y - 4} width={w + 8} height={h + 8} rx={10} fill="none" stroke="#f8fafc" strokeWidth={2} strokeDasharray="5 3" />;
 }
 
 function EdgeLine({ from, to, hi }) {
@@ -471,7 +567,7 @@ function EdgeLine({ from, to, hi }) {
   );
 }
 
-function MainNode({ id, course, hovered, setHovered, connected }) {
+function MainNode({ id, course, hovered, setHovered, connected, editMode, selectedId, onSelect }) {
   const [x, y] = MPOS[id];
   const status = STATUSES[course.status];
   const isOn = hovered === id;
@@ -480,13 +576,14 @@ function MainNode({ id, course, hovered, setHovered, connected }) {
   const nameShort = course.name.length > 26 ? course.name.slice(0, 25) + "..." : course.name;
 
   return (
-    <a href={getCourseInfoUrl(course)} target="_blank" rel="noopener noreferrer" aria-label={"Open catalog information for " + course.label}>
+    <NodeWrap item={course} editMode={editMode} onSelect={onSelect}>
       <g
         onMouseEnter={() => setHovered(id)}
         onMouseLeave={() => setHovered(null)}
         style={{ cursor: "pointer" }}
         opacity={isDim ? 0.15 : 1}
       >
+      <SelectRing x={x} y={y} w={NODE_W} h={NODE_H} on={selectedId === id} />
       <rect x={x - 1} y={y - 1} width={NODE_W + 2} height={NODE_H + 2} rx={8} fill="#060d18" />
       <rect
         x={x}
@@ -518,67 +615,75 @@ function MainNode({ id, course, hovered, setHovered, connected }) {
         {course.units + " units"}
       </text>
       </g>
-    </a>
+    </NodeWrap>
   );
 }
 
-function ElecBox({ item, index, hovered, groupHi, setHovered }) {
+function ElecBox({ item, index, hovered, groupHi, setHovered, editMode, selectedId, onSelect, status }) {
   const [x, y] = elecPos(index);
   const isOn = hovered === item.id;
-  const isDim = hovered && !isOn && !groupHi;
-  const bColor = groupHi ? (isOn ? "#f59e0b" : "#f59e0b88") : "#1e293b";
+  const isDim = !editMode && hovered && !isOn && !groupHi;
+  const bColor = status ? (isOn ? status.border : status.border + "88") : groupHi ? (isOn ? "#f59e0b" : "#f59e0b88") : "#1e293b";
+  const fill = status ? status.bg : isOn ? "#f59e0b18" : "#141a26";
   const nameShort = item.name.length > 20 ? item.name.slice(0, 19) + "..." : item.name;
 
   return (
-    <a href={getCourseInfoUrl(item)} target="_blank" rel="noopener noreferrer" aria-label={"Open catalog information for " + item.label}>
+    <NodeWrap item={item} editMode={editMode} onSelect={onSelect}>
       <g
         onMouseEnter={() => setHovered(item.id)}
         onMouseLeave={() => setHovered(null)}
         style={{ cursor: "pointer" }}
         opacity={isDim ? 0.15 : 1}
       >
+      <SelectRing x={x} y={y} w={SMALL_W} h={SMALL_H} on={selectedId === item.id} />
       <rect x={x - 1} y={y - 1} width={SMALL_W + 2} height={SMALL_H + 2} rx={6} fill="#060d18" />
-      <rect x={x} y={y} width={SMALL_W} height={SMALL_H} rx={5} fill={isOn ? "#f59e0b18" : "#141a26"} stroke={bColor} strokeWidth={isOn ? 2 : 1} />
-      <text x={x + SMALL_W / 2} y={y + 16} textAnchor="middle" fill={isOn ? "#fbbf24" : "#e2e8f0"} fontSize={10.5} fontWeight={700} fontFamily="monospace">
+      <rect x={x} y={y} width={SMALL_W} height={SMALL_H} rx={5} fill={fill} stroke={bColor} strokeWidth={isOn ? 2 : 1} />
+      {status && <circle cx={x + SMALL_W - 7} cy={y + 7} r={4} fill={status.badge} opacity={0.85} />}
+      <text x={x + SMALL_W / 2} y={y + 16} textAnchor="middle" fill={status ? status.text : isOn ? "#fbbf24" : "#e2e8f0"} fontSize={10.5} fontWeight={700} fontFamily="monospace">
         {item.label}
       </text>
-      <text x={x + SMALL_W / 2} y={y + 30} textAnchor="middle" fill="#94a3b8" fontSize={7.5} fontFamily="system-ui, sans-serif">
+      <text x={x + SMALL_W / 2} y={y + 30} textAnchor="middle" fill={status ? status.text + "99" : "#94a3b8"} fontSize={7.5} fontFamily="system-ui, sans-serif">
         {nameShort}
       </text>
       </g>
-    </a>
+    </NodeWrap>
   );
 }
 
-function SemBox({ item, index, hovered, groupHi, setHovered }) {
+function SemBox({ item, index, hovered, groupHi, setHovered, editMode, selectedId, onSelect, status }) {
   const [x, y] = semPos(index);
   const width = SMALL_W - 18;
   const isOn = hovered === item.id;
-  const isDim = hovered && !isOn && !groupHi;
-  const bColor = groupHi ? (isOn ? "#a78bfa" : "#a78bfa88") : "#1e293b";
+  const isDim = !editMode && hovered && !isOn && !groupHi;
+  const bColor = status ? (isOn ? status.border : status.border + "88") : groupHi ? (isOn ? "#a78bfa" : "#a78bfa88") : "#1e293b";
+  const fill = status ? status.bg : isOn ? "#a78bfa18" : "#141a26";
 
   return (
-    <a href={getCourseInfoUrl(item)} target="_blank" rel="noopener noreferrer" aria-label={"Open catalog information for " + item.label}>
+    <NodeWrap item={item} editMode={editMode} onSelect={onSelect}>
       <g
         onMouseEnter={() => setHovered(item.id)}
         onMouseLeave={() => setHovered(null)}
         style={{ cursor: "pointer" }}
         opacity={isDim ? 0.15 : 1}
       >
+      <SelectRing x={x} y={y} w={width} h={SMALL_H} on={selectedId === item.id} />
       <rect x={x - 1} y={y - 1} width={width + 2} height={SMALL_H + 2} rx={6} fill="#060d18" />
-      <rect x={x} y={y} width={width} height={SMALL_H} rx={5} fill={isOn ? "#a78bfa18" : "#141a26"} stroke={bColor} strokeWidth={isOn ? 2 : 1} />
-      <text x={x + width / 2} y={y + 16} textAnchor="middle" fill={isOn ? "#c4b5fd" : "#e2e8f0"} fontSize={10} fontWeight={700} fontFamily="monospace">
+      <rect x={x} y={y} width={width} height={SMALL_H} rx={5} fill={fill} stroke={bColor} strokeWidth={isOn ? 2 : 1} />
+      {status && <circle cx={x + width - 7} cy={y + 7} r={4} fill={status.badge} opacity={0.85} />}
+      <text x={x + width / 2} y={y + 16} textAnchor="middle" fill={status ? status.text : isOn ? "#c4b5fd" : "#e2e8f0"} fontSize={10} fontWeight={700} fontFamily="monospace">
         {item.label}
       </text>
-      <text x={x + width / 2} y={y + 30} textAnchor="middle" fill="#94a3b8" fontSize={7.5} fontFamily="system-ui, sans-serif">
+      <text x={x + width / 2} y={y + 30} textAnchor="middle" fill={status ? status.text + "99" : "#94a3b8"} fontSize={7.5} fontFamily="system-ui, sans-serif">
         {item.name}
       </text>
       </g>
-    </a>
+    </NodeWrap>
   );
 }
 
-function PrereqTab({ courses }) {
+function PrereqTab({ courses, items, editMode = false, selectedId = null, onSelect = () => {} }) {
+  const statusOf = (id) => (editMode && items?.[id] ? STATUSES[items[id].status] : null);
+  const editProps = { editMode, selectedId, onSelect };
   const [hovered, setHovered] = useState(null);
   const mainIds = Object.keys(MPOS);
 
@@ -651,18 +756,18 @@ function PrereqTab({ courses }) {
           <text x={8} y={330} fill="#1e293b" fontSize={9} fontWeight={700} letterSpacing={1.5}>UPPER-DIVISION CS (33 UNITS)</text>
 
           {EDGES.map(([from, to], index) => <EdgeLine key={index} from={from} to={to} hi={isEdgeHi(from, to)} />)}
-          {mainIds.map((id) => <MainNode key={id} id={id} course={courses[id]} hovered={hovered} setHovered={setHovered} connected={connected} />)}
+          {mainIds.map((id) => <MainNode key={id} id={id} course={courses[id]} hovered={hovered} setHovered={setHovered} connected={connected} {...editProps} />)}
 
           <line x1={20} y1={BOT_Y - 16} x2={900} y2={BOT_Y - 16} stroke="#1e293b" strokeWidth={1} strokeDasharray="6 4" />
           <text x={16} y={BOT_Y} fill={isElec ? "#f59e0b" : "#475569"} fontSize={11} fontWeight={700} letterSpacing={1} fontFamily="monospace">
             CS ELECTIVES - Choose 3 / 9 units
           </text>
-          {ELECTIVES.map((item, index) => <ElecBox key={item.id} item={item} index={index} hovered={hovered} groupHi={isElec} setHovered={setHovered} />)}
+          {ELECTIVES.map((item, index) => <ElecBox key={item.id} item={item} index={index} hovered={hovered} groupHi={isElec} setHovered={setHovered} status={statusOf(item.id)} {...editProps} />)}
 
           <text x={16} y={semY2 - 12} fill={isSem ? "#a78bfa" : "#475569"} fontSize={11} fontWeight={700} letterSpacing={1} fontFamily="monospace">
             SEMINAR / CAREER - 2 units
           </text>
-          {SEMINARS.map((item, index) => <SemBox key={item.id} item={item} index={index} hovered={hovered} groupHi={isSem} setHovered={setHovered} />)}
+          {SEMINARS.map((item, index) => <SemBox key={item.id} item={item} index={index} hovered={hovered} groupHi={isSem} setHovered={setHovered} status={statusOf(item.id)} {...editProps} />)}
 
           <text x={16} y={othY - 12} fill={isOther ? "#f472b6" : "#475569"} fontSize={11} fontWeight={700} letterSpacing={1} fontFamily="monospace">
             OTHER REQUIREMENTS
@@ -670,30 +775,35 @@ function PrereqTab({ courses }) {
           {OTHER_REQS.map((item, index) => {
             const pos = othPos(index);
             const isOn = hovered === item.id;
-            const isDim = hovered && !isOn && !isOther;
+            const isDim = !editMode && hovered && !isOn && !isOther;
+            const st = statusOf(item.id);
             return (
-              <a key={item.id} href={getCourseInfoUrl(item)} target="_blank" rel="noopener noreferrer" aria-label={"Open catalog information for " + item.label}>
+              <NodeWrap key={item.id} item={item} {...editProps}>
                 <g
                   onMouseEnter={() => setHovered(item.id)}
                   onMouseLeave={() => setHovered(null)}
                   style={{ cursor: "pointer" }}
                   opacity={isDim ? 0.15 : 1}
                 >
+                  <SelectRing x={pos[0]} y={pos[1]} w={NODE_W} h={NODE_H} on={selectedId === item.id} />
                   <rect x={pos[0] - 1} y={pos[1] - 1} width={NODE_W + 2} height={NODE_H + 2} rx={8} fill="#060d18" />
-                  <rect x={pos[0]} y={pos[1]} width={NODE_W} height={NODE_H} rx={7} fill={isOn ? "#f472b622" : "#141a26"} stroke={isOn ? "#f472b6" : isOther ? "#f472b688" : "#1e293b"} strokeWidth={isOn ? 2 : 1} />
-                  <text x={pos[0] + NODE_W / 2} y={pos[1] + 20} textAnchor="middle" fill={isOn ? "#f9a8d4" : "#e2e8f0"} fontSize={12} fontWeight={700} fontFamily="monospace">{item.label}</text>
-                  <text x={pos[0] + NODE_W / 2} y={pos[1] + 35} textAnchor="middle" fill="#94a3b8" fontSize={8} fontFamily="system-ui, sans-serif">{item.name}</text>
+                  <rect x={pos[0]} y={pos[1]} width={NODE_W} height={NODE_H} rx={7} fill={st ? st.bg : isOn ? "#f472b622" : "#141a26"} stroke={st ? (isOn ? st.border : st.border + "88") : isOn ? "#f472b6" : isOther ? "#f472b688" : "#1e293b"} strokeWidth={isOn ? 2 : 1} />
+                  {st && <circle cx={pos[0] + NODE_W - 8} cy={pos[1] + 8} r={5} fill={st.badge} opacity={0.85} />}
+                  <text x={pos[0] + NODE_W / 2} y={pos[1] + 20} textAnchor="middle" fill={st ? st.text : isOn ? "#f9a8d4" : "#e2e8f0"} fontSize={12} fontWeight={700} fontFamily="monospace">{item.label}</text>
+                  <text x={pos[0] + NODE_W / 2} y={pos[1] + 35} textAnchor="middle" fill={st ? st.text + "99" : "#94a3b8"} fontSize={8} fontFamily="system-ui, sans-serif">{item.name}</text>
                   <text x={pos[0] + NODE_W / 2} y={pos[1] + 49} textAnchor="middle" fill="#64748b" fontSize={7.5} fontFamily="system-ui, sans-serif">{item.units + " units"}</text>
                 </g>
-              </a>
+              </NodeWrap>
             );
           })}
         </svg>
       </div>
 
-      <div style={{ minHeight: 80, marginTop: 8 }}>
-        {info && <InfoPanel info={info} />}
-      </div>
+      {!editMode && (
+        <div style={{ minHeight: 80, marginTop: 8 }}>
+          {info && <InfoPanel info={info} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -771,9 +881,29 @@ function ResponsiveStyles() {
   return (
     <style>
       {`
+        .edit-panel {
+          position: fixed;
+          right: 20px;
+          bottom: 20px;
+          width: 320px;
+          max-height: calc(100vh - 40px);
+          overflow-y: auto;
+          box-sizing: border-box;
+          background: #0f172a;
+          border: 1px solid #334155;
+          border-radius: 10px;
+          padding: 14px;
+          box-shadow: 0 12px 40px #000a;
+          z-index: 50;
+        }
+
         @media (max-width: 700px) {
-          .edit-progress-row {
-            grid-template-columns: 1fr !important;
+          .edit-panel {
+            left: 8px !important;
+            right: 8px !important;
+            bottom: 8px !important;
+            width: auto !important;
+            max-height: 60vh !important;
           }
 
           .prereq-map-svg {
@@ -995,6 +1125,7 @@ export default function App() {
         {tab === "roadmap" && <RoadmapTab courses={courses} />}
         {tab === "edit" && session && (
           <EditProgressTab
+            courses={courses}
             items={editableItems}
             savingId={savingId}
             onStatusChange={updateStatus}
