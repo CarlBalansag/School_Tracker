@@ -20,6 +20,9 @@ jobs:
           SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           SUPABASE_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
         run: |
+          # The repo variables may carry trailing whitespace/CRLF; trim it.
+          SUPABASE_URL=$(printf '%s' "$SUPABASE_URL" | tr -d '[:space:]')
+          SUPABASE_KEY=$(printf '%s' "$SUPABASE_KEY" | tr -d '[:space:]')
           status=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 \
             "$SUPABASE_URL/rest/v1/course_progress?select=course_id&limit=1" \
             -H "apikey: $SUPABASE_KEY")
